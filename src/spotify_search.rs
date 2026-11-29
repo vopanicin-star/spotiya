@@ -1,4 +1,4 @@
-use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine as _};
+use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
 use sha2::{Digest, Sha256};
 use std::{
     io,
@@ -85,9 +85,7 @@ async fn receive_code(expected_state: &str) -> io::Result<String> {
         "Spotify authorization received. You can close this window and return to Spotiya."
     };
 
-    let body = format!(
-        "<html><body><h2>{response}</h2></body></html>"
-    );
+    let body = format!("<html><body><h2>{response}</h2></body></html>");
     let reply = format!(
         "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
         body.len(),
