@@ -43,6 +43,10 @@ jobs:
           assert os.environ["GITHUB_REF_NAME"] == "v" + version, "Release tag must match Cargo.toml"
           PYVERSION
       - run: cargo fmt --all -- --check
+      - name: Diagnose lockfile changes
+        run: |
+          cargo check --all-targets
+          git diff -- Cargo.lock
       - run: cargo clippy --locked --all-targets -- -D warnings
       - run: cargo test --locked
       - name: Check the YouTube add-on
