@@ -2604,7 +2604,7 @@ version = "0.10.1"
 dependencies = [
  "aes",
  "alsa",
- "base64",
+ "base64 0.22.1",
  "cc",
  "ctr",
  "env_logger",
