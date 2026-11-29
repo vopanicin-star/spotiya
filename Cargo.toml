@@ -17,12 +17,13 @@ uuid = { version = "1", features = ["v4"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 oauth2 = { version = "5", default-features = false, features = ["reqwest", "rustls-tls"] }
-reqwest = { version = "0.12", default-features = false, features = ["rustls-tls-webpki-roots"] }
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls-webpki-roots", "json"] }
 tokio-tungstenite = { version = "0.28", default-features = false, features = ["connect"] }
 futures-util = { version = "0.3", default-features = false, features = ["std"] }
-tokio = { version = "1", features = ["rt", "process", "macros", "signal", "sync", "time"] }
+tokio = { version = "1", features = ["rt", "process", "macros", "signal", "sync", "time", "net", "io-util"] }
 
 sha2 = "0.10"
+base64 = "0.22"
 flate2 = { version = "1", default-features = false, features = ["rust_backend"] }
 tar = { version = "0.4", default-features = false }
 ruzstd = { version = "0.7", default-features = false, features = ["std"] }

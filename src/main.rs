@@ -52,6 +52,7 @@ mod soloist;
 mod soloist_install;
 mod spectrum;
 mod spotify_backend;
+mod spotify_search;
 mod supervisor;
 use spotify_backend::{Backend, Handle};
 mod tui;
@@ -268,6 +269,7 @@ struct Options {
     supervise: bool,
     profile: Option<String>,
     backend: Option<Backend>,
+    spotify_search_login: bool,
 }
 fn options() -> Result<Option<Options>, String> {
     let mut result = Options {
@@ -278,6 +280,7 @@ fn options() -> Result<Option<Options>, String> {
         supervise: false,
         profile: None,
         backend: None,
+        spotify_search_login: false,
     };
     let mut args = std::env::args().skip(1);
     let mut profile_info = false;
@@ -332,6 +335,7 @@ fn options() -> Result<Option<Options>, String> {
                 tui::run(&result.state_dir, true).map_err(|e| e.to_string())?;
                 return Ok(None);
             }
+            "--spotify-search-login" => result.spotify_search_login = true,
             "--state-dir" => {
                 result.state_dir = args.next().ok_or("missing state directory")?.into()
             }
@@ -464,7 +468,7 @@ fn options() -> Result<Option<Options>, String> {
             }
             "--help" | "-h" => {
                 println!(
-                    "spotiya [--state-dir PATH] [--name NAME] [--profile auto|mini1|mini2|generic|FILE] [--no-buttons] [--no-voice]\nspotiya --backend soloist|librespot | --backend-select soloist|librespot\nspotiya --soloist-key < PRIVATE_KEY_FILE\nspotiya --profiles | --profile-info | --profile-select ID_OR_JSON\nspotiya --tui | --addons | --login | --status | --version\nspotiya --doctor | --doctor-report PATH\nspotiya --update | --update-check | --update-tag VERSION\nspotiya --uninstall [--yes]\nspotiya --update-file ARCHIVE SHA256SUMS\nspotiya --addon-install ID | --addon-install-file ID ARCHIVE SHA256SUMS | --addon-remove ID\nspotiya --play QUERY | --resume | --pause | --toggle | --next | --previous\nspotiya --volume 0..100 | --voice on/off | --spectrum on/off | --airplay on/off | --youtube on/off | --release | --retry\nspotiya --youtube-url LINK"
+                    "spotiya [--state-dir PATH] [--name NAME] [--profile auto|mini1|mini2|generic|FILE] [--no-buttons] [--no-voice]\nspotiya --backend soloist|librespot | --backend-select soloist|librespot\nspotiya --soloist-key < PRIVATE_KEY_FILE\nspotiya --profiles | --profile-info | --profile-select ID_OR_JSON\nspotiya --tui | --addons | --login | --status | --version\nspotiya --spotify-search-login\nspotiya --doctor | --doctor-report PATH\nspotiya --update | --update-check | --update-tag VERSION\nspotiya --uninstall [--yes]\nspotiya --update-file ARCHIVE SHA256SUMS\nspotiya --addon-install ID | --addon-install-file ID ARCHIVE SHA256SUMS | --addon-remove ID\nspotiya --play QUERY | --resume | --pause | --toggle | --next | --previous\nspotiya --volume 0..100 | --voice on/off | --spectrum on/off | --airplay on/off | --youtube on/off | --release | --retry\nspotiya --youtube-url LINK"
                 );
                 return Ok(None);
             }
@@ -484,6 +488,7 @@ fn options() -> Result<Option<Options>, String> {
         profile_select.is_some(),
         profile_list,
         profile_info,
+        result.spotify_search_login,
     ]
     .into_iter()
     .filter(|v| *v)
@@ -769,13 +774,19 @@ fn start() -> Result<(), Box<dyn std::error::Error>> {
     let Some(options) = options().map_err(io::Error::other)? else {
         return Ok(());
     };
-    tokio::runtime::Builder::new_current_thread()
+    let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .max_blocking_threads(2)
         .thread_stack_size(512 * 1024)
         .thread_keep_alive(Duration::from_secs(2))
-        .build()?
-        .block_on(run(options))
+        .build()?;
+
+    if options.spotify_search_login {
+        runtime.block_on(spotify_search::login(&options.state_dir))?;
+        Ok(())
+    } else {
+        runtime.block_on(run(options))
+    }
 }
 async fn run(options: Options) -> Result<(), Box<dyn std::error::Error>> {
     if options.supervise {
@@ -890,6 +901,7 @@ async fn run(options: Options) -> Result<(), Box<dyn std::error::Error>> {
     );
     let mut events = player.get_player_event_channel();
     let (voice_tx, mut voice_rx) = mpsc::channel(8);
+    let search_voice_tx = voice_tx.clone();
     let voice_watch = native.map(|address| {
         tokio::spawn(voice::watch(
             voice_tx.clone(),
@@ -1287,9 +1299,31 @@ async fn run(options: Options) -> Result<(), Box<dyn std::error::Error>> {
                 if event.received.elapsed()>VOICE_EXPIRY {continue;}
                 if event.from_voice && !voice_enabled {continue;}
                 if is_soloist && let voice::Intent::Play(query)=&event.intent && !soloist::playable(query) {
-                    soloist_error="Soloist: text search is not supported; select music in Spotify or pass a spotify:track/album/playlist/episode URI".into();
-                    info.backend_error=soloist_error.clone();
-                    publish_status(&shared,&playback,&failures,rejected,&mut info,&mut last_status,&mut status_buffer);
+                    if spotify_search::configured(&options.state_dir) {
+                        let query = query.clone();
+                        let state_dir = options.state_dir.clone();
+                        let tx = search_voice_tx.clone();
+                        let from_voice = event.from_voice;
+
+                        tokio::spawn(async move {
+                            match spotify_search::search_track(&state_dir, &query).await {
+                                Ok(uri) => {
+                                    let _ = tx.send(voice::Event {
+                                        intent: voice::Intent::Play(uri),
+                                        received: Instant::now(),
+                                        from_voice,
+                                    }).await;
+                                }
+                                Err(error) => {
+                                    eprintln!("Spotify search: {error}");
+                                }
+                            }
+                        });
+                    } else {
+                        soloist_error = "Spotify search is not authorized. Run `spotiya --spotify-search-login` once.".into();
+                        info.backend_error = soloist_error.clone();
+                        publish_status(&shared,&playback,&failures,rejected,&mut info,&mut last_status,&mut status_buffer);
+                    }
                     continue;
                 }
                 let intent=match event.intent {
