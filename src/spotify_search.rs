@@ -233,7 +233,9 @@ async fn access_token(state_dir: &Path) -> io::Result<String> {
         .map_err(|_| invalid("Не удалось обновить токен Spotify"))?;
 
     if !response.status().is_success() {
-        return Err(invalid("Spotify отклонил обновление токена; повтори авторизацию"));
+        return Err(invalid(
+            "Spotify отклонил обновление токена; повтори авторизацию",
+        ));
     }
 
     let tokens = response
@@ -283,11 +285,7 @@ pub async fn search_track(state_dir: &Path, query: &str) -> io::Result<String> {
     let response = client
         .get("https://api.spotify.com/v1/search")
         .bearer_auth(token)
-        .query(&[
-            ("q", query),
-            ("type", "track"),
-            ("limit", "5"),
-        ])
+        .query(&[("q", query), ("type", "track"), ("limit", "5")])
         .send()
         .await
         .map_err(|_| invalid("Не удалось выполнить поиск Spotify"))?;
