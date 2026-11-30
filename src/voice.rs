@@ -372,6 +372,7 @@ async fn read_events(
 ) -> io::Result<()> {
     let mut data = Vec::with_capacity(4096);
     let mut last_alice_state: Option<u64> = None;
+    let mut logged_frames = 0usize;
     loop {
         let size = socket.read_u32_le().await? as usize;
         if size == 0 || size > MAX_FRAME {
@@ -382,6 +383,11 @@ async fn read_events(
         }
         data.resize(size, 0);
         socket.read_exact(&mut data).await?;
+        if logged_frames < 40 {
+            let head = data.iter().take(8).map(|b| format!("{b:02x}")).collect::<Vec<_>>().join(" ");
+            eprintln!("voice: Quasar frame size={size} head={head}");
+            logged_frames += 1;
+        }
         if number(&data, 253) == Some(3)
             && let Some(state) = bytes(&data, 252).and_then(|v| number(v, 1))
             && last_alice_state != Some(state)
