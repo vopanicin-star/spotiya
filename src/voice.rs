@@ -384,7 +384,12 @@ async fn read_events(
         data.resize(size, 0);
         socket.read_exact(&mut data).await?;
         if logged_frames < 40 {
-            let head = data.iter().take(8).map(|b| format!("{b:02x}")).collect::<Vec<_>>().join(" ");
+            let head = data
+                .iter()
+                .take(8)
+                .map(|b| format!("{b:02x}"))
+                .collect::<Vec<_>>()
+                .join(" ");
             eprintln!("voice: Quasar frame size={size} head={head}");
             logged_frames += 1;
         }
