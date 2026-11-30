@@ -382,13 +382,9 @@ async fn read_events(
         }
         data.resize(size, 0);
         socket.read_exact(&mut data).await?;
-        if number(&data, 253) == Some(3) {
-            if let Some(state) = bytes(&data, 252).and_then(|v| number(v, 1)) {
-                if last_alice_state != Some(state) {
-                    eprintln!("voice: Alice state {state}");
-                    last_alice_state = Some(state);
-                }
-            }
+        if number(&data, 253) == Some(3) && let Some(state) = bytes(&data, 252).and_then(|v| number(v, 1)) && last_alice_state != Some(state) {
+            eprintln!("voice: Alice state {state}");
+            last_alice_state = Some(state);
         }
         if let Some(busy) = alice_busy(&data) {
             ducking.set_busy(busy);
